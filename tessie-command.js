@@ -13,8 +13,8 @@ module.exports = function(RED) {
                 }
             }
 
-            this.server = RED.nodes.getNode(config.server);
-            this.vehicle = RED.nodes.getNode(config.vehicle);
+            this.server = RED.nodes.getNode(cfg.server);
+            this.vehicle = RED.nodes.getNode(cfg.vehicle);
             if (this.server && this.vehicle) {
                 node.status({ fill: "blue", shape: "dot", text: "calling API..." });
 
@@ -64,76 +64,76 @@ module.exports = function(RED) {
                            json: true
                         };
                     var params = [];
-                    if (config.command === "set_tag") {
+                    if (cfg.command === "set_tag") {
                         fullurl += "drives/";
                         options.body.drives = cfg.drives;
                         options.body.tag = cfg.tag;
-                    } else if (config.command === "set_cost") {
+                    } else if (cfg.command === "set_cost") {
                         fullurl += `charges/${cfg.charge_id}/`;
                         options.body.cost = cfg.cost;
-                    } else if (config.command === "plate") {
+                    } else if (cfg.command === "plate") {
                         options.body.plate = cfg.plate;
-                    } else if (config.command === "wake" || config.command === "invitations") {
+                    } else if (cfg.command === "wake" || cfg.command === "invitations") {
                         options.body = undefined
-                    } else if (config.command === "set_temperatures") {
+                    } else if (cfg.command === "set_temperatures") {
                         fullurl += "command/";
                         params.push(`temperature=${cfg.temperature}`);
                         params.push(`wait_for_completion=${cfg.wait_for_completion}`);
-                    } else if (config.command === "set_seat_heat" || config.command === "set_seat_cool") {
+                    } else if (cfg.command === "set_seat_heat" || cfg.command === "set_seat_cool") {
                         fullurl += "command/";
                         params.push(`seat=${cfg.seat}`);
                         params.push(`level=${cfg.level}`);
                         params.push(`wait_for_completion=${cfg.wait_for_completion}`);
-                    } else if (config.command === "set_cabin_overheat_protection") {
+                    } else if (cfg.command === "set_cabin_overheat_protection") {
                         fullurl += "command/";
                         params.push(`on=${cfg.on}`);
                         params.push(`fan_only=${cfg.fan_only}`);
                         params.push(`wait_for_completion=${cfg.wait_for_completion}`);
-                    } else if (config.command === "set_cop_temp") {
+                    } else if (cfg.command === "set_cop_temp") {
                         fullurl += "command/";
                         params.push(`cop_temp=${cfg.cop_temp}`);
                         params.push(`wait_for_completion=${cfg.wait_for_completion}`);
-                    } else if (config.command === "set_bioweapon_mode") {
+                    } else if (cfg.command === "set_bioweapon_mode") {
                         fullurl += "command/";
                         params.push(`on=${cfg.on}`);
                         params.push(`wait_for_completion=${cfg.wait_for_completion}`);
-                    } else if (config.command === "set_climate_keeper_mode") {
+                    } else if (cfg.command === "set_climate_keeper_mode") {
                         fullurl += "command/";
                         params.push(`mode=${cfg.mode}`);
                         params.push(`wait_for_completion=${cfg.wait_for_completion}`);
-                    } else if (config.command === "lock" || config.command === "unlock"
-                        || config.command === "activate_front_trunk" || config.command === "activate_rear_trunk"
-                        || config.command === "open_tonneau" || config.command === "close_tonneau"
-                        || config.command === "vent_windows" || config.command === "close_windows"
-                        || config.command === "start_climate" || config.command === "stop_climate"
-                        || config.command === "start_max_defrost" || config.command === "stop_max_defrost"
-                        || config.command === "start_steering_wheel_heater" || config.command === "stop_steering_wheel_heater"
-                        || config.command === "start_charging" || config.command === "stop_charging"
-                        || config.command === "open_charge_port" || config.command === "close_charge_port"
-                        || config.command === "flash" || config.command === "honk"
-                        || config.command === "trigger_homelink" || config.command === "remote_start"
-                        || config.command === "vent_sunroof" || config.command === "close_sunroof"
-                        || config.command === "enable_sentry" || config.command === "disable_sentry"
-                        || config.command === "enable_valet" || config.command === "disable_valet"
-                        || config.command === "cancel_software_update" || config.command === "remote_boombox"
-                        || config.command === "enable_guest" || config.command === "disable_guest" ) {
+                    } else if (cfg.command === "lock" || cfg.command === "unlock"
+                        || cfg.command === "activate_front_trunk" || cfg.command === "activate_rear_trunk"
+                        || cfg.command === "open_tonneau" || cfg.command === "close_tonneau"
+                        || cfg.command === "vent_windows" || cfg.command === "close_windows"
+                        || cfg.command === "start_climate" || cfg.command === "stop_climate"
+                        || cfg.command === "start_max_defrost" || cfg.command === "stop_max_defrost"
+                        || cfg.command === "start_steering_wheel_heater" || cfg.command === "stop_steering_wheel_heater"
+                        || cfg.command === "start_charging" || cfg.command === "stop_charging"
+                        || cfg.command === "open_charge_port" || cfg.command === "close_charge_port"
+                        || cfg.command === "flash" || cfg.command === "honk"
+                        || cfg.command === "trigger_homelink" || cfg.command === "remote_start"
+                        || cfg.command === "vent_sunroof" || cfg.command === "close_sunroof"
+                        || cfg.command === "enable_sentry" || cfg.command === "disable_sentry"
+                        || cfg.command === "enable_valet" || cfg.command === "disable_valet"
+                        || cfg.command === "cancel_software_update" || cfg.command === "remote_boombox"
+                        || cfg.command === "enable_guest" || cfg.command === "disable_guest" ) {
                         options.body = undefined;
                         fullurl += "command/";
                         params.push(`wait_for_completion=${cfg.wait_for_completion}`);
-                    } else if (config.command === "set_charge_limit") {
+                    } else if (cfg.command === "set_charge_limit") {
                         options.body = undefined;
                         fullurl += "command/";
                         params.push(`percent=${cfg.percent}`);
                         params.push(`wait_for_completion=${cfg.wait_for_completion}`);
-                    } else if (config.command === "set_charging_amps") {
+                    } else if (cfg.command === "set_charging_amps") {
                         fullurl += "command/";
                         params.push(`amps=${cfg.amps}`);
                         params.push(`wait_for_completion=${cfg.wait_for_completion}`);
-                    } else if (config.command === "schedule_software_update") {
+                    } else if (cfg.command === "schedule_software_update") {
                         fullurl += "command/";
                         params.push(`in_seconds=${cfg.in_seconds}`);
                         params.push(`wait_for_completion=${cfg.wait_for_completion}`);
-                    } else if (config.command === "add_charge_schedule") {
+                    } else if (cfg.command === "add_charge_schedule") {
                         fullurl += "command/";
                         params.push(`days_of_week=${cfg.days_of_week}`);
                         params.push(`enabled=${cfg.enabled}`);
@@ -146,11 +146,11 @@ module.exports = function(RED) {
                         params.push(`lat=${cfg.lat}`);
                         params.push(`lon=${cfg.lon}`);
                         params.push(`wait_for_completion=${cfg.wait_for_completion}`);
-                    } else if (config.command === "remove_charge_schedule") {
+                    } else if (cfg.command === "remove_charge_schedule") {
                         fullurl += "command/";
                         params.push(`id=${cfg.schedule_id}`);
                         params.push(`wait_for_completion=${cfg.wait_for_completion}`);
-                    } else if (config.command === "add_precondition_schedule") {
+                    } else if (cfg.command === "add_precondition_schedule") {
                         fullurl += "command/";
                         params.push(`days_of_week=${cfg.days_of_week}`);
                         params.push(`enabled=${cfg.enabled}`);
@@ -160,33 +160,33 @@ module.exports = function(RED) {
                         params.push(`lat=${cfg.lat}`);
                         params.push(`lon=${cfg.lon}`);
                         params.push(`wait_for_completion=${cfg.wait_for_completion}`);
-                    } else if (config.command === "remove_precondition_schedule") {
+                    } else if (cfg.command === "remove_precondition_schedule") {
                         fullurl += "command/";
                         params.push(`id=${cfg.schedule_id}`);
                         params.push(`wait_for_completion=${cfg.wait_for_completion}`);
-                    } else if (config.command === "share") {
+                    } else if (cfg.command === "share") {
                         fullurl += "command/";
                         params.push(`value=${cfg.value}`);
                         params.push(`locale=${cfg.locale}`);
                         params.push(`wait_for_completion=${cfg.wait_for_completion}`);
-                    } else if (config.command === "set_speed_limit") {
+                    } else if (cfg.command === "set_speed_limit") {
                         fullurl += "command/";
                         params.push(`mph=${cfg.mph}`);
                         params.push(`wait_for_completion=${cfg.wait_for_completion}`);
-                    } else if (config.command === "enable_speed_limit" || config.command === "disable_speed_limit"
-                        || config.command === "clear_speed_limit_pin") {
+                    } else if (cfg.command === "enable_speed_limit" || cfg.command === "disable_speed_limit"
+                        || cfg.command === "clear_speed_limit_pin") {
                         fullurl += "command/";
                         params.push(`pin=${cfg.pin}`);
                         params.push(`wait_for_completion=${cfg.wait_for_completion}`);
-                    } else if (config.command === "delete") {
+                    } else if (cfg.command === "delete") {
                         fullurl += `drivers/${cfg.driver_id}/`;
                         options.body.id = parseInt(cfg.user_id);
                         params.push(`wait_for_completion=${cfg.wait_for_completion}`);
-                    } else if (config.command === "revoke") {
+                    } else if (cfg.command === "revoke") {
                         fullurl += `invitations/${cfg.user_id}/`;
                     }    
                     
-                    fullurl += config.command;
+                    fullurl += cfg.command;
                     fullurl += (params.length ? ("?" + params.join("&")) : "");
                     options.url = fullurl;
                     

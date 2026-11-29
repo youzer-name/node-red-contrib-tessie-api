@@ -12,8 +12,8 @@ module.exports = function(RED) {
                 }
             }
 
-            this.server = RED.nodes.getNode(config.server);
-            this.site = RED.nodes.getNode(config.site);
+            this.server = RED.nodes.getNode(cfg.server);
+            this.site = RED.nodes.getNode(cfg.site);
             if (this.server && this.site.siteId) {
                 node.status({ fill: "blue", shape: "dot", text: "calling API..." });
 
@@ -55,7 +55,7 @@ module.exports = function(RED) {
                                             
                 };
                 
-                var fullurl = this.server.baseUrl + "/api/1/energy_sites/" + this.site.siteId + "/" + config.command;
+                var fullurl = this.server.baseUrl + "/api/1/energy_sites/" + this.site.siteId + "/" + cfg.command;
                 var body = {};
                 var options = {
                         method: "POST",
@@ -64,16 +64,16 @@ module.exports = function(RED) {
                         body: {},
                         json: true
                     }; 
-                if (config.command === "backup") {
+                if (cfg.command === "backup") {
                     options.body.backup_reserve_percent = Number(cfg.percent);
-                } else if (config.command === "grid_import_export") {
+                } else if (cfg.command === "grid_import_export") {
                     options.body.customer_preferred_export_rule = cfg.customer_preferred_export_rule;
                     options.body.disallow_charge_from_grid_with_solar_installed = cfg.disallow_charge_from_grid_with_solar_installed;
-                } else if (config.command === "off_grid_vehicle_charging_reserve") {
+                } else if (cfg.command === "off_grid_vehicle_charging_reserve") {
                     options.body.off_grid_vehicle_charging_reserve_percent = cfg.percent;
-                } else if (config.command === "operation") {
+                } else if (cfg.command === "operation") {
                     options.body.default_real_mode = cfg.default_real_mode;
-                } else if (config.command === "storm_mode") {
+                } else if (cfg.command === "storm_mode") {
                     options.body.enabled = cfg.enabled;
                 }
                 await sendApiCall(options);

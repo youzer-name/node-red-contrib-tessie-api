@@ -57,7 +57,7 @@ const sendApiCall = async function(options) {
         // Check if the response is a PNG image (for map)
         const contentType = response.headers.get("Content-Type");
         
-        if (config.queryType === "map") {
+        if (cfg.queryType === "map") {
             if (contentType && contentType.includes("image/png")) {
                 // If the response is a PNG, treat it as binary
                 const arrayBuffer = await response.arrayBuffer();
@@ -91,25 +91,25 @@ const sendApiCall = async function(options) {
 
                 
                 // Handle all query types from the HTML dropdown
-                if (config.queryType === "location" || config.queryType === "plate" || config.queryType === "status" || config.queryType === "battery" || 
-                    config.queryType === "firmware_alerts" || config.queryType === "consumption_since_charge" || config.queryType === "weather" ||
-                    config.queryType === "last_idle_state" || config.queryType === "drivers" || config.queryType === "invitations") { // no params
-                    var fullurl = this.server.baseUrl + "/" + this.vehicle.vin + "/" + config.queryType;
+                if (cfg.queryType === "location" || cfg.queryType === "plate" || cfg.queryType === "status" || cfg.queryType === "battery" || 
+                    cfg.queryType === "firmware_alerts" || cfg.queryType === "consumption_since_charge" || cfg.queryType === "weather" ||
+                    cfg.queryType === "last_idle_state" || cfg.queryType === "drivers" || cfg.queryType === "invitations") { // no params
+                    var fullurl = this.server.baseUrl + "/" + this.vehicle.vin + "/" + cfg.queryType;
                     var options = { method: "GET", url: fullurl, headers: { Authorization: 'Bearer ' + this.server.token } };
                     await sendApiCall(options);
-                } else if (config.queryType === "state") {  // only use_cache
+                } else if (cfg.queryType === "state") {  // only use_cache
                     var params = [];
                     if (cfg.use_cache !== undefined) params.push("use_cache=" + cfg.use_cache);
                     var fullurl = this.server.baseUrl + "/" + this.vehicle.vin + "/state" + (params.length ? ("?" + params.join("&")) : "");
                     var options = { method: "GET", url: fullurl, headers: { Authorization: 'Bearer ' + this.server.token } };
                     await sendApiCall(options);
-                } else if (config.queryType === "vehicles") { // only use only_active
+                } else if (cfg.queryType === "vehicles") { // only use only_active
                     var params = [];
                     if (cfg.only_active !== undefined) params.push("only_active=" + cfg.only_active);
                     var fullurl = this.server.baseUrl + "/vehicles" + (params.length ? ("?" + params.join("&")) : "");
                     var options = { method: "GET", url: fullurl, headers: { Authorization: 'Bearer ' + this.server.token } };
                     await sendApiCall(options);
-                } else if (config.queryType === "states") {
+                } else if (cfg.queryType === "states") {
                     var params = [];
                     if (cfg.interval) params.push("interval=" + cfg.interval);
                     if (cfg.condense) params.push("condense=" + cfg.condense);
@@ -122,7 +122,7 @@ const sendApiCall = async function(options) {
                     var fullurl = this.server.baseUrl + "/" + this.vehicle.vin + "/states" + (params.length ? ("?" + params.join("&")) : "");
                     var options = { method: "GET", url: fullurl, headers: { Authorization: 'Bearer ' + this.server.token } };
                     await sendApiCall(options);
-                } else if (config.queryType === "battery_health") {
+                } else if (cfg.queryType === "battery_health") {
                     var params = [];
                     if (fromTime) params.push("from=" + fromTime);
                     if (toTime) params.push("to=" + toTime);
@@ -131,7 +131,7 @@ const sendApiCall = async function(options) {
                     var fullurl = this.server.baseUrl + "/battery_health" + (params.length ? ("?" + params.join("&")) : "");
                     var options = { method: "GET", url: fullurl, headers: { Authorization: 'Bearer ' + this.server.token } };
                     await sendApiCall(options);
-                } else if (config.queryType === "battery_health_measurements") {
+                } else if (cfg.queryType === "battery_health_measurements") {
                     var params = [];
                     if (fromTime) params.push("from=" + fromTime);
                     if (toTime) params.push("to=" + toTime);
@@ -139,7 +139,7 @@ const sendApiCall = async function(options) {
                     var fullurl = this.server.baseUrl + "/" + this.vehicle.vin + "/battery_health" + (params.length ? ("?" + params.join("&")) : "");
                     var options = { method: "GET", url: fullurl, headers: { Authorization: 'Bearer ' + this.server.token } };
                     await sendApiCall(options);
-                } else if (config.queryType === "map") {
+                } else if (cfg.queryType === "map") {
                     var params = [];
                     if (cfg.width !== undefined && cfg.width !== null && cfg.width !== "") params.push("width=" + cfg.width);
                     if (cfg.height !== undefined && cfg.height !== null && cfg.height !== "") params.push("height=" + cfg.height);
@@ -149,7 +149,7 @@ const sendApiCall = async function(options) {
                     var fullurl = this.server.baseUrl + "/" + this.vehicle.vin + "/map" + (params.length ? ("?" + params.join("&")) : "");
                     var options = { method: "GET", url: fullurl, headers: { Authorization: 'Bearer ' + this.server.token } };
                     await sendApiCall(options);
-                } else if (config.queryType === "drives") {
+                } else if (cfg.queryType === "drives") {
                     var params = [];
                     if (cfg.distance_format) params.push("distance_format=" + cfg.distance_format);
                     if (cfg.temperature_format) params.push("temperature_format=" + cfg.temperature_format);
@@ -174,7 +174,7 @@ const sendApiCall = async function(options) {
                     var fullurl = this.server.baseUrl + "/" + this.vehicle.vin + "/drives" + (params.length ? ("?" + params.join("&")) : "");
                     var options = { method: "GET", url: fullurl, headers: { Authorization: 'Bearer ' + this.server.token } };
                     await sendApiCall(options);
-                } else if (config.queryType === "path") {
+                } else if (cfg.queryType === "path") {
                     var params = [];
                     if (fromTime) params.push("from=" + fromTime);
                     if (toTime) params.push("to=" + toTime);
@@ -184,7 +184,7 @@ const sendApiCall = async function(options) {
                     var fullurl = this.server.baseUrl + "/" + this.vehicle.vin + "/path" + (params.length ? ("?" + params.join("&")) : "");
                     var options = { method: "GET", url: fullurl, headers: { Authorization: 'Bearer ' + this.server.token } };
                     await sendApiCall(options);
-                } else if (config.queryType === "charges") {
+                } else if (cfg.queryType === "charges") {
                     var params = [];
                     if (cfg.distance_format) params.push("distance_format=" + cfg.distance_format);
                     if (cfg.format) params.push("format=" + cfg.format);
@@ -201,7 +201,7 @@ const sendApiCall = async function(options) {
                     var fullurl = this.server.baseUrl + "/" + this.vehicle.vin + "/charges" + (params.length ? ("?" + params.join("&")) : "");
                     var options = { method: "GET", url: fullurl, headers: { Authorization: 'Bearer ' + this.server.token } };
                     await sendApiCall(options);
-                } else if (config.queryType === "charging_invoices") {
+                } else if (cfg.queryType === "charging_invoices") {
                     var params = [];
                     if (cfg.timezone) params.push("timezone=" + cfg.timezone);
                     if (fromTime) params.push("from=" + fromTime);
@@ -210,7 +210,7 @@ const sendApiCall = async function(options) {
                     var fullurl = this.server.baseUrl + "/charging_invoices" + (params.length ? ("?" + params.join("&")) : "");
                     var options = { method: "GET", url: fullurl, headers: { Authorization: 'Bearer ' + this.server.token } };
                     await sendApiCall(options);
-                } else if (config.queryType === "idles") {
+                } else if (cfg.queryType === "idles") {
                     var params = [];
                     if (cfg.distance_format) params.push("distance_format=" + cfg.distance_format);
                     if (cfg.format) params.push("format=" + cfg.format);
@@ -225,7 +225,7 @@ const sendApiCall = async function(options) {
                     var fullurl = this.server.baseUrl + "/" + this.vehicle.vin + "/idles" + (params.length ? ("?" + params.join("&")) : "");
                     var options = { method: "GET", url: fullurl, headers: { Authorization: 'Bearer ' + this.server.token } };
                     await sendApiCall(options);
-                } else if (config.queryType === "tire_pressure") {
+                } else if (cfg.queryType === "tire_pressure") {
                     var params = [];
                     if (cfg.pressure_format) params.push("pressure_format=" + cfg.pressure_format);
                     if (fromTime) params.push("from=" + fromTime);

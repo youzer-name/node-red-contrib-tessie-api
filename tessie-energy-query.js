@@ -10,8 +10,8 @@ module.exports = function(RED) {
                     cfg[key] = msg[key];
                 }
             }
-            this.server = RED.nodes.getNode(config.server);
-            this.site = RED.nodes.getNode(config.site);
+            this.server = RED.nodes.getNode(cfg.server);
+            this.site = RED.nodes.getNode(cfg.site);
             let fromTime, toTime;
             if (cfg.fromType === "date") {
                 let date = cfg.from_date || "";
@@ -51,14 +51,44 @@ module.exports = function(RED) {
                             signal: controller.signal
                         });
                         clearTimeout(timeout);
-                        const data = await response.json();
-                        
+                        const text = await response.text();
+                        let data;
+                        try {
+                            data = text ? JSON.parse(text) : {};
+                        } catch (parseError) {
+                            data = text;
+                        }
+
                         msg.payload = data;
+
+                        // Include HTTP response details so Debug nodes can show what the API returned.
+                        msg.api_response = {
+                            ok: response.ok,
+                            status: response.status,
+                            statusText: response.statusText,
+                            content_type: response.headers.get("content-type"),
+                            body: data
+                        };
+
+                        // Compatibility aliases for downstream flows that expect named keys.
+                        if (cfg.queryType === "charge_history" && data && typeof data === "object" && Array.isArray(data.results) && data.charge_history === undefined) {
+                            data.charge_history = data.results;
+                        }
+                        if (cfg.queryType === "backup_history" && data && typeof data === "object" && Array.isArray(data.results) && data.backup_history === undefined) {
+                            data.backup_history = data.results;
+                        }
+                        if (cfg.queryType === "energy_history" && data && typeof data === "object" && Array.isArray(data.results) && data.energy_history === undefined) {
+                            data.energy_history = data.results;
+                        }
 
                         msg.api_call = {
                             method: options.method,
                             url: options.url,
                             headers: options.headers
+                        }
+                        if (!response.ok) {
+                            node.status({ fill: "red", shape: "ring", text: "http " + response.status });
+                            node.error(`API call failed with status ${response.status}`, msg);
                         }
                         
                     } catch (error) {
@@ -80,47 +110,46 @@ module.exports = function(RED) {
                 var site_url = "energy_sites/" + this.site.siteId + "/";
                 var options;
                 // Handle all query types from the HTML dropdown
-                if (config.queryType === "products") { // no params                    
-                    fullurl += config.queryType;
+                if (cfg.queryType === "products") { // no params                    
+                    fullurl += cfg.queryType;
                     options = { method: "GET", url: fullurl, headers: { Authorization: 'Bearer ' + this.server.token } };
                     await sendApiCall(options);
-                } else if (config.queryType === "site_info") {
-                    fullurl += site_url + config.queryType;
+                } else if (cfg.queryType === "site_info") {
+                    fullurl += site_url + cfg.queryType;
                     options = { method: "GET", url: fullurl, headers: { Authorization: 'Bearer ' + this.server.token } };
                     await sendApiCall(options);
-                } else if (config.queryType === "backup_history") {  
+                } else if (cfg.queryType === "backup_history") {  
                     var params = [];
                     params.push("kind=backup");
-                    if (config.start_date) params.push("start_date=" + config.start_date);
-                    if (config.end_date) params.push("end_date=" + config.end_date);
-                    if (config.period) params.push("period=" + config.period);
-                    params.push("time_zone=UTC");
-                    fullurl += site_url + config.queryType + (params.length ? ("?" + params.join("&")) : "");
+                    if (cfg.start_date) params.push("start_date=" + cfg.start_date);
+                    if (cfg.end_date) params.push("end_date=" + cfg.end_date);
+                    if (cfg.period) params.push("period=" + cfg.period);
+                    params.push("time_zone=" + (cfg.timezone || "UTC"));
+                    fullurl += site_url + "calendar_history" + (params.length ? ("?" + params.join("&")) : "");
                     options = { method: "GET", url: fullurl, headers: { Authorization: 'Bearer ' + this.server.token } };
                     await sendApiCall(options);
-                } else if (config.queryType === "charge_history") {  
+                } else if (cfg.queryType === "charge_history") {  
                     var params = [];
                     params.push("kind=charge");
-                    if (config.start_date) params.push("start_date=" + config.start_date);
-                    if (config.end_date) params.push("end_date=" + config.end_date);
-                    if (config.period) params.push("period=" + config.period);
-                    params.push("time_zone=UTC");
-                    fullurl += site_url + config.queryType + (params.length ? ("?" + params.join("&")) : "");
+                    if (cfg.start_date) params.push("start_date=" + cfg.start_date);
+                    if (cfg.end_date) params.push("end_date=" + cfg.end_date);
+                    params.push("time_zone=" + (cfg.timezone || "UTC"));
+                    fullurl += site_url + "telemetry_history" + (params.length ? ("?" + params.join("&")) : "");
                     options = { method: "GET", url: fullurl, headers: { Authorization: 'Bearer ' + this.server.token } };
                     await sendApiCall(options);
-                } else if (config.queryType === "energy_history") {  
+                } else if (cfg.queryType === "energy_history") {  
                     var params = [];
                     params.push("kind=energy");
-                    if (config.start_date) params.push("start_date=" + config.start_date);
-                    if (config.end_date) params.push("end_date=" + config.end_date);
-                    if (config.period) params.push("period=" + config.period);
-                    params.push("time_zone=UTC");
-                    fullurl += site_url + config.queryType + (params.length ? ("?" + params.join("&")) : "");
+                    if (cfg.start_date) params.push("start_date=" + cfg.start_date);
+                    if (cfg.end_date) params.push("end_date=" + cfg.end_date);
+                    if (cfg.period) params.push("period=" + cfg.period);
+                    params.push("time_zone=" + (cfg.timezone || "UTC"));
+                    fullurl += site_url + "calendar_history" + (params.length ? ("?" + params.join("&")) : "");
                     var options = { method: "GET", url: fullurl, headers: { Authorization: 'Bearer ' + this.server.token } };
                     await sendApiCall(options);
-                } else if (config.queryType === "live_status") { // only use only_active
+                } else if (cfg.queryType === "live_status") { // only use only_active
                     var params = [];
-                    fullurl += site_url + config.queryType;
+                    fullurl += site_url + cfg.queryType;
                     options = { method: "GET", url: fullurl, headers: { Authorization: 'Bearer ' + this.server.token } };
                     await sendApiCall(options);
                 } else {
