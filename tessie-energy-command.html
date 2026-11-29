@@ -9,9 +9,9 @@
             command: {value:"", required:true},
             percent: {value:"", required:false},
             customer_preferred_export_rule: {value:"", required:false},
-            disallow_charge_from_grid_with_solar_installed: {value:"", required:false},
+            disallow_charge_from_grid_with_solar_installed: {value:"false", required:false},
             default_real_mode: {value:"", required:false},
-            enabled: {value:true, required:false}
+            enabled: {value:"true", required:false}
         },
         inputs: 1,
         outputs: 1,
@@ -108,11 +108,17 @@
     </div>
     <div class="form-row">
         <label for="node-input-disallow_charge_from_grid_with_solar_installed"><i class="fa fa-sliders"></i> Disallow charge from grid with solar installed</label>
-        <input type="text" id="node-input-disallow_charge_from_grid_with_solar_installed" style="width:30%">
+        <select id="node-input-disallow_charge_from_grid_with_solar_installed" style="width:30%">
+            <option value="true">true</option>
+            <option value="false">false</option>
+        </select>
     </div>
     <div class="form-row">
         <label for="node-input-enabled"><i class="fa fa-sliders"></i> Enabled</label>
-        <input type="text" id="node-input-enabled" style="width:30%">
+        <select id="node-input-enabled" style="width:30%">
+            <option value="true">true</option>
+            <option value="false">false</option>
+        </select>
     </div>
     <div class="form-row">
         <label for="node-input-default_real_mode"><i class="fa fa-sliders"></i> Default Real Mode</label>
@@ -126,11 +132,12 @@
 <script type="text/html" data-help-name="tessie-energy-command">
     <p>Send a command to a Tesla energy site via Tessie API using POST request.</p>
     <p>Specify the command and any required parameters.</p>
-    <p><b>All values can be overriden via inbound message:</b></p>
+    <p><b>All values can be overridden via inbound message.</b></p>
+    <p>Use top-level message properties (for example, <code>msg.percent</code>), not <code>msg.payload</code>.</p>
     <p>See https://developer.tesla.com/docs/fleet-api/endpoints/energy for the full description of all queries.</p>
      <p>Parameters (listed alphabetically):</p>
     <ul>
-        <li>msg.customer_preferred_export_value (battery_ok / pv_only / never)</li>
+        <li>msg.customer_preferred_export_rule (battery_ok / pv_only / never)</li>
         <li>msg.default_real_mode (autonomous / self_consumption)</li>
         <li>msg.disallow_charge_from_grid_with_solar_installed (true / false)</li>
         <li>msg.enabled (true / false)</li>

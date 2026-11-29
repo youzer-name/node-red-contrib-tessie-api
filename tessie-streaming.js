@@ -22,6 +22,7 @@ module.exports = function (RED) {
         let inactivityWatchdogTimer;
         let reconnectAttempts = 0;
         let reconnectInProgress = false;
+        let lastWakeRefreshTime = 0;
         let ws;
         let refreshTimer;
         let heartbeatTimer;
@@ -38,11 +39,16 @@ module.exports = function (RED) {
         const streamBaseURL = streamConfig.baseUrl.replace(/\/+$/, "");
 
         const topicRoot = config.topicRoot || "tessie-api";
-        const refreshInterval = parseInt(config.refreshInterval) || 300;
+        const parsedInterval = parseInt(config.refreshInterval);
+        const refreshInterval = Number.isNaN(parsedInterval) ? 300 : parsedInterval; // 0 disables the periodic refresh
         const debug = config.debug;
         const units = config.units || "metric";
         const autoStart = config.autoStart;
         const groupOutput = config.groupOutput;
+        // "all": every REST refresh publishes every field. "changed": only fields whose value differs from
+        // what this node last published for that topic (from the stream or an earlier refresh).
+        const refreshPublish = config.refreshPublish === "changed" ? "changed" : "all";
+        const lastPublished = new Map(); // topicPath -> JSON of last payload sent
 
         const whitelist = (config.whitelist || "").split(",").map(s => s.trim()).filter(Boolean);
         const blacklist = (config.blacklist || "").split(",").map(s => s.trim()).filter(Boolean);
@@ -51,6 +57,11 @@ module.exports = function (RED) {
         //map streaming keys to REST API keys
         // NOTE: All keys in this map must be lowercase to ensure consistent lookup and filtering.
         const chargeState = {
+            batteryheateractive: "charge_state/battery_heater_on",
+            batteryheateron: "charge_state/battery_heater_on",
+            lifetimeenergychargedkwh: "charge_state/lifetime_energy_charged",
+            nominalfullpackenergykwh: "charge_state/nominal_full_pack_energy",
+            superchargersessiontripplanner: "charge_state/supercharger_session_trip_planner",
             acchargingpower: "charge_state/ac_charging_power", //key does not exist in REST API
             batterycurrent: "charge_state/battery_current",
             batterylevel: "charge_state/battery_level",
@@ -104,11 +115,10 @@ module.exports = function (RED) {
 
         const climateState = {
             batteryheater: "climate_state/battery_heater",
-            batteryheateractive: "climate_state/battery_heater_on",
-            batteryheateron: "climate_state/battery_heater_on",
             cabinoverheatprotection: "climate_state/cabin_overheat_protection",
-            climateseatcoolingfrontleft: "climate_state/seat_heater_left",
-            climateseatcoolingfrontright: "climate_state/seat_heater_right",
+            climateseatcoolingfrontleft: "climate_state/seat_fan_front_left",
+            climateseatcoolingfrontright: "climate_state/seat_fan_front_right",
+            hvacsteeringwheelheatauto: "climate_state/auto_steering_wheel_heat",
             drivertempsetting: "climate_state/driver_temp_setting",
             fanstatus: "climate_state/fan_status",
             hvaclefttemperaturerequest: "climate_state/driver_temp_setting",
@@ -147,11 +157,17 @@ module.exports = function (RED) {
             medianowplayingtitle: "vehicle_state/media_info/now_playing_title",
             mediaplaybacksource: "vehicle_state/media_info/now_playing_source",
             odometer: "vehicle_state/odometer",
-            softwareupdatedownloadpercentcomplete: "vehicle_state/software_update/download_percent",
-            softwareupdateinstallationpercentcomplete: "vehicle_state/software_update/install_percent",
+            softwareupdatedownloadpercentcomplete: "vehicle_state/software_update/download_perc",
+            softwareupdateinstallationpercentcomplete: "vehicle_state/software_update/install_perc",
             softwareupdatescheduledstarttime: "vehicle_state/software_update/start_time", //key does not exist in REST API
             softwareupdateversion: "vehicle_state/software_update/version",
-            speedlimitmode: "vehicle_state/speed_limit_mode/enabled",
+            softwareupdateavailable: "vehicle_state/software_update/available", //key does not exist in REST API
+            softwareupdateinprogress: "vehicle_state/software_update/in_progress", //key does not exist in REST API
+            pintodriveenabled: "vehicle_state/pin_to_drive_enabled",
+            selfdrivingmilessincereset: "vehicle_state/self_driving_miles_since_reset", //key does not exist in REST API
+            tpmshardwarnings: "vehicle_state/tpms_hard_warnings", //raw value; REST has per-tire booleans
+            tpmssoftwarnings: "vehicle_state/tpms_soft_warnings", //raw value; REST has per-tire booleans
+            speedlimitmode: "vehicle_state/speed_limit_mode/active",
             tpmslastseenpressuretimefl: "vehicle_state/tpms_last_seen_pressure_time_fl",
             tpmslastseenpressuretimefr: "vehicle_state/tpms_last_seen_pressure_time_fr",
             tpmslastseenpressuretimerl: "vehicle_state/tpms_last_seen_pressure_time_rl",
@@ -164,7 +180,7 @@ module.exports = function (RED) {
             tpmspressurerearleft: "vehicle_state/tpms_pressure_rl",
             tpmspressurerr: "vehicle_state/tpms_pressure_rr",
             tpmspressurerearright: "vehicle_state/tpms_pressure_rr",
-            valetmodeenabled: "vehicle_state/valet_mode_enabled",
+            valetmodeenabled: "vehicle_state/valet_mode",
             vehiclename: "vehicle_state/vehicle_name",
             version: "vehicle_state/car_version"
         };
@@ -190,7 +206,12 @@ module.exports = function (RED) {
             detailedchargestate: {
                 prop: "detailedChargeStateValue",
                 prefix: "DetailedChargeState",
-                topic: "charge_state/detailed_charge_state"
+                topic: "charge_state/detailed_charge_state",
+                // DetailedChargeState uses the same values as the REST API's charge_state/charging_state
+                // (Disconnected, NoPower, Starting, Charging, Complete, Stopped). Mirror it so that topic
+                // updates in real time instead of only on the periodic refresh.
+                alsoTopic: "charge_state/charging_state",
+                alsoSkip: ["Unknown"]
             },
             chargeportlatch: {
                 prop: "chargePortLatchValue",
@@ -200,7 +221,7 @@ module.exports = function (RED) {
             chargingcabletype: {
                 prop: "cableTypeValue",
                 prefix: "CableType",
-                topic: "charge_state/charging_cable_type"
+                topic: "charge_state/conn_charge_cable"
             },
             climatekeepermode: {
                 prop: "climateKeeperModeValue",
@@ -222,6 +243,11 @@ module.exports = function (RED) {
                 prefix: "DefrostModeState",
                 topic: "climate_state/defrost_mode"
             },
+            fastchargertype: {
+                prop: "fastChargerValue",
+                prefix: "FastCharger",
+                topic: "charge_state/fast_charger_type"
+            },
             gear: {
                 prop: "shiftStateValue",
                 prefix: "ShiftState",
@@ -235,7 +261,7 @@ module.exports = function (RED) {
             mediaplaybackstatus: {
                 prop: "mediaStatusValue",
                 prefix: "MediaStatus",
-                topic: "vehicle_state/media_info/playback_status"
+                topic: "vehicle_state/media_info/media_playback_status"
             },
             scheduledchargingmode: {
                 prop: "scheduledChargingModeValue",
@@ -249,6 +275,13 @@ module.exports = function (RED) {
             }
         };
 
+
+        const WINDOW_MAP = {
+            fpwindow: "front_passenger",
+            fdwindow: "front_driver",
+            rdwindow: "rear_driver",
+            rpwindow: "rear_passenger"
+        };
 
         const nestedObjectKeys = {
             doorstate: {
@@ -295,7 +328,9 @@ module.exports = function (RED) {
             reconnectAttempts++;
             const delay = Math.min(30000, 1000 * Math.pow(2, reconnectAttempts)); // max 30s
             if (debug) node.log(`Reconnecting WebSocket in ${delay / 1000}s due to ${reason} (attempt ${reconnectAttempts})`);
+            reconnectInProgress = true;
             setTimeout(() => {
+                reconnectInProgress = false;
                 connectWebSocket();
             }, delay);
         }
@@ -357,13 +392,12 @@ module.exports = function (RED) {
                     return;
                 } else if (status === "asleep" && !isVehicleAsleep) {
                     isVehicleAsleep = true;
-                    if (debug) node.log("Vehicle went to sleep — stopping WebSocket and refresh");
+                    if (debug) node.log("Vehicle went to sleep — pausing refresh (WebSocket stays connected)");
                     if (refreshTimer) {
                         clearInterval(refreshTimer);
                         refreshTimer = null;
                     }
-                    if (ws && ws.readyState === WebSocket.OPEN) ws.terminate();
-                    statusPollTimer = setInterval(pollVehicleStatus, 60000);
+                    if (!statusPollTimer) statusPollTimer = setInterval(pollVehicleStatus, 60000);
                 }
                 updateStatus();
             } catch (err) {
@@ -387,15 +421,34 @@ module.exports = function (RED) {
             return result;
         }
 
+        // Only these fields are converted. Matching on substrings like "temp" or "pressure" also hit
+        // enums ("High"), booleans, timestamps (tpms_last_seen_pressure_time_*) and unit names.
+        const TEMPERATURE_FIELDS = /(^|\/)(inside_temp|outside_temp|driver_temp_setting|passenger_temp_setting|max_avail_temp|min_avail_temp|module_temp_min|module_temp_max)$/;
+        const PRESSURE_FIELDS = /(^|\/)tpms_pressure_(fl|fr|rl|rr)$/;
+
         function convertUnits(key, val) {
+            if (units !== "imperial" || typeof val !== "number") return val; // leave null/invalid values alone
             const normalizedKey = key.toLowerCase();
-            if (units === "imperial") {
-                if (normalizedKey.includes("pressure") || normalizedKey.includes("tire")) {
-                    return val * 14.5038; // bar to PSI
-                }
-                if (normalizedKey.includes("temp")) return (val * 9 / 5) + 32;
-            }
+            if (PRESSURE_FIELDS.test(normalizedKey)) return val * 14.5038; // bar to PSI
+            if (TEMPERATURE_FIELDS.test(normalizedKey)) return (val * 9 / 5) + 32; // C to F
             return val;
+        }
+
+        // Send one topic to output 1, honouring the whitelist/blacklist.
+        function publish(topicPath, payload) {
+            if (!isAllowed(topicPath)) return;
+            send(topicPath, payload);
+        }
+
+        // Send without filtering, and remember the value for the "changed values only" refresh option.
+        function send(topicPath, payload) {
+            lastPublished.set(topicPath, JSON.stringify(payload));
+            node.send([{ topic: `${topicRoot}/${vehicleName}/${topicPath}`, payload }, null]);
+        }
+
+        // For a REST refresh: true if this value should be published under the refreshPublish setting.
+        function refreshWants(topicPath, payload) {
+            return refreshPublish === "all" || lastPublished.get(topicPath) !== JSON.stringify(payload);
         }
 
         function nextRefreshTime() {
@@ -428,27 +481,30 @@ module.exports = function (RED) {
             ws = new WebSocket(url);
 
             ws.on('open', () => {
-                isVehicleAsleep = false;
                 streamingHealthy = true;
-                isStarting = false;
+                // isStarting is cleared by the first REST refresh, so the status doesn't briefly show "refresh failed"
                 lastStreamingMessageTime = Date.now();
                 reconnectAttempts = 0;
                 reconnectInProgress = false;
                 updateStatus();
                 if (debug) node.log("WebSocket connected");
+                if (inactivityWatchdogTimer) clearInterval(inactivityWatchdogTimer);
                 inactivityWatchdogTimer = setInterval(() => {
                     if (!isRunning || !ws || ws.readyState !== WebSocket.OPEN) return;
 
                     const now = Date.now();
-                    if (now - lastStreamingMessageTime > INACTIVITY_TIMEOUT_MS) {
-                        if (!reconnectInProgress) {
-                            reconnectInProgress = true;
-                            if (debug) node.log("Streaming inactivity detected — assuming vehicle is asleep.");
-                            isVehicleAsleep = true;
-                            ws.terminate(); // force close
-                            clearTimers();
-                            statusPollTimer = setInterval(pollVehicleStatus, 60000);
+                    if (!isVehicleAsleep && now - lastStreamingMessageTime > INACTIVITY_TIMEOUT_MS) {
+                        // Keep the WebSocket open: Tessie holds an idle connection to a sleeping car and
+                        // delivers the wake-up burst (e.g. DetailedChargeState on unplug) immediately.
+                        // Only pause the REST refresh and poll /status so it resumes on wake.
+                        if (debug) node.log("Streaming inactivity detected — assuming vehicle is asleep; pausing refresh.");
+                        isVehicleAsleep = true;
+                        if (refreshTimer) {
+                            clearInterval(refreshTimer);
+                            refreshTimer = null;
                         }
+                        if (!statusPollTimer) statusPollTimer = setInterval(pollVehicleStatus, 60000);
+                        updateStatus();
                     }
                 }, 60000); // check every minute
 
@@ -460,38 +516,53 @@ module.exports = function (RED) {
 
                     lastStreamingMessageTime = Date.now();
 
+                    if (Array.isArray(parsed.data) && isVehicleAsleep) {
+                        // Data from the stream means the car is awake: resume refresh without waiting for the /status poll.
+                        isVehicleAsleep = false;
+                        if (statusPollTimer) {
+                            clearInterval(statusPollTimer);
+                            statusPollTimer = null;
+                        }
+                        if (debug) node.log("Streaming data received while asleep — vehicle awake, resuming refresh");
+                        const now = Date.now();
+                        if (now - lastWakeRefreshTime > 60000) {
+                            lastWakeRefreshTime = now;
+                            startPeriodicRefresh();
+                        }
+                    }
+
                     if (Array.isArray(parsed.data)) {
                         parsed.data.forEach(item => {
                             const key = item.key.toLowerCase();
 
                             if (compoundEnumKeys[key]) {
-                                const { prop, prefix, topic } = compoundEnumKeys[key];
+                                const { prop, prefix, topic, alsoTopic, alsoSkip } = compoundEnumKeys[key];
                                 const raw = item.value?.[prop];
-                                if (raw && raw.startsWith(prefix)) {
-                                    const state = raw.replace(prefix, "");
-                                    node.send([{ topic: `${topicRoot}/${vehicleName}/${topic}`, payload: state }, null]);
+                                if (typeof raw === "string" && raw.startsWith(prefix)) {
+                                    const state = raw.slice(prefix.length);
+                                    publish(topic, state);
+                                    if (alsoTopic && !(alsoSkip || []).includes(state)) publish(alsoTopic, state);
+                                    return;
+                                }
+                                if (item.value?.invalid === true) {
+                                    // e.g. Gear while the car is off: clear the mapped topic instead of using unmapped/<key>
+                                    publish(topic, null);
                                     return;
                                 }
                             }
 
-                            const windowMap = {
-                                fpwindow: "front_passenger",
-                                fdwindow: "front_driver",
-                                rdwindow: "rear_driver",
-                                rpwindow: "rear_passenger"
-                            };
-                            if (key in windowMap && item.value?.windowStateValue) {
+                            if (key in WINDOW_MAP && item.value?.windowStateValue) {
                                 const state = item.value.windowStateValue.replace("WindowState", "");
-                                node.send([{ topic: `${topicRoot}/${vehicleName}/vehicle_state/window_state/${windowMap[key]}`, payload: state }, null]);
+                                publish(`vehicle_state/window_state/${WINDOW_MAP[key]}`, state);
                                 return;
                             }
 
                             if (key === "location" && item.value?.locationValue) { //special handling for location topics
                                 const lat = item.value.locationValue.latitude;
                                 const lon = item.value.locationValue.longitude;
-                                node.send([{ topic: `${topicRoot}/${vehicleName}/drive_state/latitude`, payload: lat }, null]);
-                                node.send([{ topic: `${topicRoot}/${vehicleName}/drive_state/longitude`, payload: lon }, null]);
-                                node.send([{ topic: `${topicRoot}/${vehicleName}/drive_state/location`, payload: { latitude: lat, longitude: lon } }, null]);
+                                publish("drive_state/latitude", lat);
+                                publish("drive_state/longitude", lon);
+                                publish("drive_state/location", { latitude: lat, longitude: lon });
                                 return;
                             }
 
@@ -500,12 +571,12 @@ module.exports = function (RED) {
                                 const nested = item.value?.[prop];
                                 if (nested && typeof nested === "object") {
                                     // Publish full object
-                                    node.send([{ topic: `${topicRoot}/${vehicleName}/${baseTopic}`, payload: nested }, null]);
+                                    publish(baseTopic, nested);
                                     // Publish each subfield
                                     if (subfields) {
                                         Object.entries(nested).forEach(([subKey, subVal]) => {
-                                            const topic = `${topicRoot}/${vehicleName}/${baseTopic}/${subKey.toLowerCase()}`;
-                                            node.send([{ topic, payload: convertUnits(topic, subVal) }, null]);
+                                            const subPath = `${baseTopic}/${subKey.toLowerCase()}`;
+                                            publish(subPath, convertUnits(subPath, subVal));
                                         });
                                     }
                                     return;
@@ -521,16 +592,11 @@ module.exports = function (RED) {
 
                             if (val !== undefined && isAllowed(topicPath)) {
                                 if (mappedPath) {
-                                    const msgOut = {
-                                        topic: `${topicRoot}/${vehicleName}/${topicPath}`,
-                                        payload: convertUnits(topicPath, val)
-                                    };
-                                    node.send([msgOut, null]);
+                                    send(topicPath, convertUnits(topicPath, val));
                                 }
 
                                 if (!mappedPath) {
-                                    const unmappedTopic = `${topicRoot}/${vehicleName}/unmapped/${key}`;
-                                    node.send([{ topic: unmappedTopic, payload: val }, null]);
+                                    send(`unmapped/${key}`, val);
                                     if (debug) {
                                         node.log(`Unmapped streaming key: ${key} → using fallback topic`);
                                         node.send([null, { payload: `Unmapped streaming key: ${key} → using fallback topic` }]);
@@ -581,7 +647,8 @@ module.exports = function (RED) {
                     manualStop = false;
                 } else {
                     if (!isStarting) updateStatus();
-                    if (!reconnectInProgress && !isVehicleAsleep) {
+                    // Reconnect even while asleep so the wake-up burst is not missed.
+                    if (isRunning && !reconnectInProgress) {
                         if (debug) node.log("WebSocket disconnected. Reconnecting...");
                         safeReconnect("socket close");
                     }
@@ -605,6 +672,7 @@ module.exports = function (RED) {
             if (refreshInterval === 0) {
                 if (debug) node.log("Periodic refresh disabled (interval set to 0)");
                 refreshHealthy = true;
+                isStarting = false;
                 updateStatus();
                 return;
             }
@@ -624,43 +692,42 @@ module.exports = function (RED) {
 
                     // Always emit payloads on first refresh, even if asleep
                     const flattened = flattenObject(data);
-                    const topicPrefix = topicRoot;
 
+                    let skipped = 0;
                     if (groupOutput) {
+                        // With "changed" only the changed fields are included; nothing is sent if none changed.
                         const groupedPayload = {};
                         for (const key in flattened) {
-                            const val = flattened[key];
-                            if (isAllowed(key)) {
-                                groupedPayload[key] = convertUnits(key, val);
+                            if (!isAllowed(key)) continue;
+                            const val = convertUnits(key, flattened[key]);
+                            if (refreshWants(key, val)) {
+                                groupedPayload[key] = val;
+                                lastPublished.set(key, JSON.stringify(val));
+                            } else {
+                                skipped++;
                             }
                         }
-                        node.send([{
-                            topic: `${topicRoot}/${vehicleName}/state`,
-                            payload: groupedPayload
-                        }, debug ? { payload: data } : null]);
+                        if (Object.keys(groupedPayload).length > 0 || refreshPublish === "all") {
+                            node.send([{
+                                topic: `${topicRoot}/${vehicleName}/state`,
+                                payload: groupedPayload
+                            }, debug ? { payload: data } : null]);
+                        }
                     } else {
                         for (const key in flattened) {
-                            const val = flattened[key];
-                            if (isAllowed(key)) {
-                                const topicPath = key;
-                                const msgOut = {
-                                    topic: `${topicRoot}/${vehicleName}/${topicPath}`,
-                                    payload: convertUnits(topicPath, val)
-                                };
-                                node.send([msgOut, null]);
-                            }
+                            if (!isAllowed(key)) continue;
+                            const val = convertUnits(key, flattened[key]);
+                            if (refreshWants(key, val)) send(key, val);
+                            else skipped++;
                         }
                         if (debug) node.send([null, { payload: data }]);
 
                         if ("drive_state/latitude" in flattened && "drive_state/longitude" in flattened) {
-                            const lat = flattened["drive_state/latitude"];
-                            const lon = flattened["drive_state/longitude"];
-                            node.send([{
-                                topic: `${topicRoot}/${vehicleName}/drive_state/location`,
-                                payload: { latitude: lat, longitude: lon }
-                            }, null]);
+                            const location = { latitude: flattened["drive_state/latitude"], longitude: flattened["drive_state/longitude"] };
+                            if (refreshWants("drive_state/location", location)) send("drive_state/location", location);
                         }
                     }
+                    if (debug && refreshPublish === "changed") node.log(`Refresh: ${skipped} unchanged values not published`);
 
                     // If vehicle is asleep, do not schedule further refreshes until it wakes up
                     if (data?.state === "asleep") {
@@ -669,12 +736,8 @@ module.exports = function (RED) {
                             refreshTimer = null;
                         }
 
-                        // Always update status and start polling if needed, even if already asleep
-                        if (inactivityWatchdogTimer) {
-                            clearInterval(inactivityWatchdogTimer);
-                            inactivityWatchdogTimer = null;
-                        }
-                        if (ws && ws.readyState === WebSocket.OPEN) ws.terminate();
+                        // Always update status and start polling if needed, even if already asleep.
+                        // The WebSocket stays connected so the wake-up burst is received immediately.
                         if (!statusPollTimer) {
                             statusPollTimer = setInterval(pollVehicleStatus, 60000);
                             if (debug) node.log("Started status polling timer");
@@ -682,7 +745,7 @@ module.exports = function (RED) {
                         isVehicleAsleep = true;
                         isStarting = false;
                         updateStatus();
-                        if (debug) node.log("Vehicle reported asleep via REST — pausing streaming");
+                        if (debug) node.log("Vehicle reported asleep via REST — pausing refresh");
                         return;
                     }
 
@@ -748,6 +811,7 @@ module.exports = function (RED) {
                     isRunning = true;
                     isStarting = true;
                     startPeriodicRefresh();
+                    connectWebSocket();
                     startHeartbeat();
                     updateStatus();
                     if (debug) node.log("Starting");
@@ -759,6 +823,7 @@ module.exports = function (RED) {
             isRunning = true;
             isStarting = true;
             startPeriodicRefresh();
+            connectWebSocket();
             startHeartbeat();
             updateStatus();
             if (debug) node.log("Auto-start enabled: Starting");

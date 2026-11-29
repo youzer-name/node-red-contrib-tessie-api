@@ -175,15 +175,21 @@
 <script type="text/html" data-help-name="tessie-energy-query">
     
     <p>Query Tessie API for energy site data.</p>
-    <p><b>All values can be overriden via inbound message:</b></p>
+    <p><b>All values can be overridden via inbound message.</b></p>
+    <p>Use top-level message properties (for example, <code>msg.start_date</code>), not <code>msg.payload</code>.</p>
     <p>See https://developer.tesla.com/docs/fleet-api/endpoints/energy for the full description of all queries.</p>
      <p>Message overrides:</p>
     <ul>
         <li>msg.start_date</li>
         <li>msg.end_date</li>
-        <li>msg.timezone</li>
-        <li>msg.kind</li>
         <li>msg.period</li>
     </ul>
+    <p><b>Date format:</b> RFC3339 UTC, for example <code>2026-08-01T00:00:00Z</code>.</p>
+    <p><b>Example input:</b></p>
+    <pre>{
+  "start_date": "2026-08-01T00:00:00Z",
+  "end_date": "2026-08-07T23:59:59Z",
+  "period": "day"
+}</pre>
     <p>If a property is present in the inbound message, it will override the node editor value for that query.</p>
 </script>

@@ -43,7 +43,7 @@ The `tessie-streaming` node connects to the Tessie WebSocket API for real-time s
 - Real-time streaming via WebSocket (e.g., speed, battery level, GPS, climate)
 - Periodic full-state refresh via REST API (configurable interval)
 - Optional grouping of the periodic data into a single message rather than individual topics
-- Unit conversion for distance/temperature/pressure fields (metric or imperial)
+- Unit conversion for temperature (°C → °F) and tyre pressure (bar → psi) fields when set to imperial. Distances and speeds are already in miles from Tessie.
 - Whitelist/blacklist filtering of data keys
 - Debug output for raw data inspection
 - Auto-start and manual control via input messages
@@ -63,7 +63,11 @@ If you do not check the 'Auto-start on deploy' option, the node will not do anyt
 
 The msg.topic output by the node always takes the form of {root_topic}/{vehicle_name}/{key}.  The root topic is set in the node config.  The vehicle name comes from the name the user set in the Tessie Vehicle Config node.
 
-The node attempts to map the data from the streaming format to the format used in the periodic REST API return.  For example, the streaming API returns "Soc" for the state of charge.  The REST API returns that data in charge_state.battery_level which is output from the node with topic charge_sate/battery_level.  The node converts all streaming keys to lower case then checks its map for a match, in this case soc is mapped to charge_state/battery_level.  So whether the state of charge is received from the websocket streaming or the REST API refresh, it will always be output under the topic charge_state/battery_level.  All unmapped keys are output under the topic "unmapped/{key}"
+The node attempts to map the data from the streaming format to the format used in the periodic REST API return.  For example, the streaming API returns "Soc" for the state of charge.  The REST API returns that data in charge_state.battery_level which is output from the node with topic charge_sate/battery_level.  The node converts all streaming keys to lower case then checks its map for a match, in this case soc is mapped to charge_state/battery_level.  So whether the state of charge is received from the websocket streaming or the REST API refresh, it will always be output under the topic charge_state/battery_level.  All unmapped keys are output under the topic "unmapped/{key}".
+
+Enum values from the stream are published with their prefix removed (for example `DetailedChargeStateDisconnected` becomes `Disconnected`). `DetailedChargeState` is published to both `charge_state/detailed_charge_state` and `charge_state/charging_state`, so `charging_state` updates in real time. An `invalid` value (for example `Gear` while the car is off) is published as an empty payload on the mapped topic.
+
+The websocket stays connected while the car is asleep, so changes at wake-up (such as unplugging) arrive immediately. Tessie does not send a snapshot when a client connects, only later changes; the REST refresh fills in the full state.
 
 The node also outputs a heartbeat message every 60 seconds with the topic {root_topic}/{vehicle_name}/heartbeat.
 
@@ -76,6 +80,7 @@ To use the streaming node you must have at least one vehicle and two servers con
 - **Topic Root**: Base topic prefix for output messages
   - So if you set you Topic Root to "tessie_api" and select a vehicle named "MyModel3", the topic for all messages sent by the node will start with "tessie_api/MyModel3/"
 - **Refresh Interval**: Polling interval in seconds for REST API.  Set to 0 to disable periodic refresh
+- **Full refresh publishes**: "All values" (default) publishes every field on each refresh. "Only values that changed" skips fields whose value matches the last one the node published for that topic (from the stream or an earlier refresh). The first refresh after start always publishes everything.
 - **Units**: Metric or Imperial.  The node attempts to convert pressure and temp values from psi/°F from bar/°C if Imperial is selected
 - **Whitelist/Blacklist**: Filter keys to include/exclude from the output
 - **Group Output**: Send periodic data as one grouped message
