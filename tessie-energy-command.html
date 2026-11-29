@@ -9,9 +9,9 @@
             command: {value:"", required:true},
             percent: {value:"", required:false},
             customer_preferred_export_rule: {value:"", required:false},
-            disallow_charge_from_grid_with_solar_installed: {value:"", required:false},
+            disallow_charge_from_grid_with_solar_installed: {value:"false", required:false},
             default_real_mode: {value:"", required:false},
-            enabled: {value:true, required:false}
+            enabled: {value:"true", required:false}
         },
         inputs: 1,
         outputs: 1,
@@ -108,11 +108,17 @@
     </div>
     <div class="form-row">
         <label for="node-input-disallow_charge_from_grid_with_solar_installed"><i class="fa fa-sliders"></i> Disallow charge from grid with solar installed</label>
-        <input type="text" id="node-input-disallow_charge_from_grid_with_solar_installed" style="width:30%">
+        <select id="node-input-disallow_charge_from_grid_with_solar_installed" style="width:30%">
+            <option value="true">true</option>
+            <option value="false">false</option>
+        </select>
     </div>
     <div class="form-row">
         <label for="node-input-enabled"><i class="fa fa-sliders"></i> Enabled</label>
-        <input type="text" id="node-input-enabled" style="width:30%">
+        <select id="node-input-enabled" style="width:30%">
+            <option value="true">true</option>
+            <option value="false">false</option>
+        </select>
     </div>
     <div class="form-row">
         <label for="node-input-default_real_mode"><i class="fa fa-sliders"></i> Default Real Mode</label>
