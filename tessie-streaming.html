@@ -14,7 +14,8 @@
             whitelist: { value: "" },
             blacklist: { value: "" },
             autoStart: { value: "" },
-            groupOutput: { value: "" }
+            groupOutput: { value: "" },
+            refreshPublish: { value: "all" }
 
         },
         inputs: 1,
@@ -86,6 +87,13 @@
         </select>
     </div>
     <div class="form-row">
+        <label for="node-input-refreshPublish"><i class="fa fa-filter"></i> Full refresh publishes</label>
+        <select id="node-input-refreshPublish">
+            <option value="all">All values</option>
+            <option value="changed">Only values that changed</option>
+        </select>
+    </div>
+    <div class="form-row">
         <label for="node-input-groupOutput"><i class="fa fa-object-group"></i> Group periodic refresh into one message</label>
         <input type="checkbox" id="node-input-groupOutput">
     </div>
@@ -135,6 +143,10 @@
         <li><strong>Refresh Interval</strong>: How often (in seconds) to poll the REST API for full vehicle state.  Set to 0 to disable</li>
         <li><strong>Units</strong>: Choose between metric or imperial units for pressure and temperature.</li>
         <li><strong>Whitelist/Blacklist</strong>: Optional filters to include or exclude specific data keys in the output.</li>
+        <li><strong>Full refresh publishes</strong>: <em>All values</em> sends every field on each REST refresh (about 300 messages per car).
+            <em>Only values that changed</em> skips fields whose value is the same as the last one this node sent for that topic, from the stream or an earlier refresh.
+            The first refresh after a start or deploy always sends everything. Use it with retained MQTT messages, so new subscribers still get every value.
+            With Group Output, the grouped message contains only the changed fields and is not sent when nothing changed.</li>
         <li><strong>Group Output</strong>: If enabled, periodic refresh data is sent as a single grouped message.</li>
         <li><strong>Debug</strong>: Enables verbose logging and sends raw data to the debug output.</li>
         <li><strong>Auto Start</strong>: Automatically starts streaming when the flow is deployed.</li>

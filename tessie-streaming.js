@@ -45,6 +45,10 @@ module.exports = function (RED) {
         const units = config.units || "metric";
         const autoStart = config.autoStart;
         const groupOutput = config.groupOutput;
+        // "all": every REST refresh publishes every field. "changed": only fields whose value differs from
+        // what this node last published for that topic (from the stream or an earlier refresh).
+        const refreshPublish = config.refreshPublish === "changed" ? "changed" : "all";
+        const lastPublished = new Map(); // topicPath -> JSON of last payload sent
 
         const whitelist = (config.whitelist || "").split(",").map(s => s.trim()).filter(Boolean);
         const blacklist = (config.blacklist || "").split(",").map(s => s.trim()).filter(Boolean);
@@ -433,7 +437,18 @@ module.exports = function (RED) {
         // Send one topic to output 1, honouring the whitelist/blacklist.
         function publish(topicPath, payload) {
             if (!isAllowed(topicPath)) return;
+            send(topicPath, payload);
+        }
+
+        // Send without filtering, and remember the value for the "changed values only" refresh option.
+        function send(topicPath, payload) {
+            lastPublished.set(topicPath, JSON.stringify(payload));
             node.send([{ topic: `${topicRoot}/${vehicleName}/${topicPath}`, payload }, null]);
+        }
+
+        // For a REST refresh: true if this value should be published under the refreshPublish setting.
+        function refreshWants(topicPath, payload) {
+            return refreshPublish === "all" || lastPublished.get(topicPath) !== JSON.stringify(payload);
         }
 
         function nextRefreshTime() {
@@ -577,16 +592,11 @@ module.exports = function (RED) {
 
                             if (val !== undefined && isAllowed(topicPath)) {
                                 if (mappedPath) {
-                                    const msgOut = {
-                                        topic: `${topicRoot}/${vehicleName}/${topicPath}`,
-                                        payload: convertUnits(topicPath, val)
-                                    };
-                                    node.send([msgOut, null]);
+                                    send(topicPath, convertUnits(topicPath, val));
                                 }
 
                                 if (!mappedPath) {
-                                    const unmappedTopic = `${topicRoot}/${vehicleName}/unmapped/${key}`;
-                                    node.send([{ topic: unmappedTopic, payload: val }, null]);
+                                    send(`unmapped/${key}`, val);
                                     if (debug) {
                                         node.log(`Unmapped streaming key: ${key} → using fallback topic`);
                                         node.send([null, { payload: `Unmapped streaming key: ${key} → using fallback topic` }]);
@@ -682,43 +692,42 @@ module.exports = function (RED) {
 
                     // Always emit payloads on first refresh, even if asleep
                     const flattened = flattenObject(data);
-                    const topicPrefix = topicRoot;
 
+                    let skipped = 0;
                     if (groupOutput) {
+                        // With "changed" only the changed fields are included; nothing is sent if none changed.
                         const groupedPayload = {};
                         for (const key in flattened) {
-                            const val = flattened[key];
-                            if (isAllowed(key)) {
-                                groupedPayload[key] = convertUnits(key, val);
+                            if (!isAllowed(key)) continue;
+                            const val = convertUnits(key, flattened[key]);
+                            if (refreshWants(key, val)) {
+                                groupedPayload[key] = val;
+                                lastPublished.set(key, JSON.stringify(val));
+                            } else {
+                                skipped++;
                             }
                         }
-                        node.send([{
-                            topic: `${topicRoot}/${vehicleName}/state`,
-                            payload: groupedPayload
-                        }, debug ? { payload: data } : null]);
+                        if (Object.keys(groupedPayload).length > 0 || refreshPublish === "all") {
+                            node.send([{
+                                topic: `${topicRoot}/${vehicleName}/state`,
+                                payload: groupedPayload
+                            }, debug ? { payload: data } : null]);
+                        }
                     } else {
                         for (const key in flattened) {
-                            const val = flattened[key];
-                            if (isAllowed(key)) {
-                                const topicPath = key;
-                                const msgOut = {
-                                    topic: `${topicRoot}/${vehicleName}/${topicPath}`,
-                                    payload: convertUnits(topicPath, val)
-                                };
-                                node.send([msgOut, null]);
-                            }
+                            if (!isAllowed(key)) continue;
+                            const val = convertUnits(key, flattened[key]);
+                            if (refreshWants(key, val)) send(key, val);
+                            else skipped++;
                         }
                         if (debug) node.send([null, { payload: data }]);
 
                         if ("drive_state/latitude" in flattened && "drive_state/longitude" in flattened) {
-                            const lat = flattened["drive_state/latitude"];
-                            const lon = flattened["drive_state/longitude"];
-                            node.send([{
-                                topic: `${topicRoot}/${vehicleName}/drive_state/location`,
-                                payload: { latitude: lat, longitude: lon }
-                            }, null]);
+                            const location = { latitude: flattened["drive_state/latitude"], longitude: flattened["drive_state/longitude"] };
+                            if (refreshWants("drive_state/location", location)) send("drive_state/location", location);
                         }
                     }
+                    if (debug && refreshPublish === "changed") node.log(`Refresh: ${skipped} unchanged values not published`);
 
                     // If vehicle is asleep, do not schedule further refreshes until it wakes up
                     if (data?.state === "asleep") {
