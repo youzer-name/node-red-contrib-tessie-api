@@ -22,6 +22,7 @@ module.exports = function (RED) {
         let inactivityWatchdogTimer;
         let reconnectAttempts = 0;
         let reconnectInProgress = false;
+        let lastWakeRefreshTime = 0;
         let ws;
         let refreshTimer;
         let heartbeatTimer;
@@ -190,7 +191,12 @@ module.exports = function (RED) {
             detailedchargestate: {
                 prop: "detailedChargeStateValue",
                 prefix: "DetailedChargeState",
-                topic: "charge_state/detailed_charge_state"
+                topic: "charge_state/detailed_charge_state",
+                // DetailedChargeState uses the same values as the REST API's charge_state/charging_state
+                // (Disconnected, NoPower, Starting, Charging, Complete, Stopped). Mirror it so that topic
+                // updates in real time instead of only on the periodic refresh.
+                alsoTopic: "charge_state/charging_state",
+                alsoSkip: ["Unknown"]
             },
             chargeportlatch: {
                 prop: "chargePortLatchValue",
@@ -295,7 +301,9 @@ module.exports = function (RED) {
             reconnectAttempts++;
             const delay = Math.min(30000, 1000 * Math.pow(2, reconnectAttempts)); // max 30s
             if (debug) node.log(`Reconnecting WebSocket in ${delay / 1000}s due to ${reason} (attempt ${reconnectAttempts})`);
+            reconnectInProgress = true;
             setTimeout(() => {
+                reconnectInProgress = false;
                 connectWebSocket();
             }, delay);
         }
@@ -357,13 +365,12 @@ module.exports = function (RED) {
                     return;
                 } else if (status === "asleep" && !isVehicleAsleep) {
                     isVehicleAsleep = true;
-                    if (debug) node.log("Vehicle went to sleep — stopping WebSocket and refresh");
+                    if (debug) node.log("Vehicle went to sleep — pausing refresh (WebSocket stays connected)");
                     if (refreshTimer) {
                         clearInterval(refreshTimer);
                         refreshTimer = null;
                     }
-                    if (ws && ws.readyState === WebSocket.OPEN) ws.terminate();
-                    statusPollTimer = setInterval(pollVehicleStatus, 60000);
+                    if (!statusPollTimer) statusPollTimer = setInterval(pollVehicleStatus, 60000);
                 }
                 updateStatus();
             } catch (err) {
@@ -428,7 +435,6 @@ module.exports = function (RED) {
             ws = new WebSocket(url);
 
             ws.on('open', () => {
-                isVehicleAsleep = false;
                 streamingHealthy = true;
                 isStarting = false;
                 lastStreamingMessageTime = Date.now();
@@ -436,19 +442,23 @@ module.exports = function (RED) {
                 reconnectInProgress = false;
                 updateStatus();
                 if (debug) node.log("WebSocket connected");
+                if (inactivityWatchdogTimer) clearInterval(inactivityWatchdogTimer);
                 inactivityWatchdogTimer = setInterval(() => {
                     if (!isRunning || !ws || ws.readyState !== WebSocket.OPEN) return;
 
                     const now = Date.now();
-                    if (now - lastStreamingMessageTime > INACTIVITY_TIMEOUT_MS) {
-                        if (!reconnectInProgress) {
-                            reconnectInProgress = true;
-                            if (debug) node.log("Streaming inactivity detected — assuming vehicle is asleep.");
-                            isVehicleAsleep = true;
-                            ws.terminate(); // force close
-                            clearTimers();
-                            statusPollTimer = setInterval(pollVehicleStatus, 60000);
+                    if (!isVehicleAsleep && now - lastStreamingMessageTime > INACTIVITY_TIMEOUT_MS) {
+                        // Keep the WebSocket open: Tessie holds an idle connection to a sleeping car and
+                        // delivers the wake-up burst (e.g. DetailedChargeState on unplug) immediately.
+                        // Only pause the REST refresh and poll /status so it resumes on wake.
+                        if (debug) node.log("Streaming inactivity detected — assuming vehicle is asleep; pausing refresh.");
+                        isVehicleAsleep = true;
+                        if (refreshTimer) {
+                            clearInterval(refreshTimer);
+                            refreshTimer = null;
                         }
+                        if (!statusPollTimer) statusPollTimer = setInterval(pollVehicleStatus, 60000);
+                        updateStatus();
                     }
                 }, 60000); // check every minute
 
@@ -460,16 +470,34 @@ module.exports = function (RED) {
 
                     lastStreamingMessageTime = Date.now();
 
+                    if (Array.isArray(parsed.data) && isVehicleAsleep) {
+                        // Data from the stream means the car is awake: resume refresh without waiting for the /status poll.
+                        isVehicleAsleep = false;
+                        if (statusPollTimer) {
+                            clearInterval(statusPollTimer);
+                            statusPollTimer = null;
+                        }
+                        if (debug) node.log("Streaming data received while asleep — vehicle awake, resuming refresh");
+                        const now = Date.now();
+                        if (now - lastWakeRefreshTime > 60000) {
+                            lastWakeRefreshTime = now;
+                            startPeriodicRefresh();
+                        }
+                    }
+
                     if (Array.isArray(parsed.data)) {
                         parsed.data.forEach(item => {
                             const key = item.key.toLowerCase();
 
                             if (compoundEnumKeys[key]) {
-                                const { prop, prefix, topic } = compoundEnumKeys[key];
+                                const { prop, prefix, topic, alsoTopic, alsoSkip } = compoundEnumKeys[key];
                                 const raw = item.value?.[prop];
                                 if (raw && raw.startsWith(prefix)) {
                                     const state = raw.replace(prefix, "");
                                     node.send([{ topic: `${topicRoot}/${vehicleName}/${topic}`, payload: state }, null]);
+                                    if (alsoTopic && !(alsoSkip || []).includes(state) && isAllowed(alsoTopic)) {
+                                        node.send([{ topic: `${topicRoot}/${vehicleName}/${alsoTopic}`, payload: state }, null]);
+                                    }
                                     return;
                                 }
                             }
@@ -581,7 +609,8 @@ module.exports = function (RED) {
                     manualStop = false;
                 } else {
                     if (!isStarting) updateStatus();
-                    if (!reconnectInProgress && !isVehicleAsleep) {
+                    // Reconnect even while asleep so the wake-up burst is not missed.
+                    if (isRunning && !reconnectInProgress) {
                         if (debug) node.log("WebSocket disconnected. Reconnecting...");
                         safeReconnect("socket close");
                     }
@@ -669,12 +698,8 @@ module.exports = function (RED) {
                             refreshTimer = null;
                         }
 
-                        // Always update status and start polling if needed, even if already asleep
-                        if (inactivityWatchdogTimer) {
-                            clearInterval(inactivityWatchdogTimer);
-                            inactivityWatchdogTimer = null;
-                        }
-                        if (ws && ws.readyState === WebSocket.OPEN) ws.terminate();
+                        // Always update status and start polling if needed, even if already asleep.
+                        // The WebSocket stays connected so the wake-up burst is received immediately.
                         if (!statusPollTimer) {
                             statusPollTimer = setInterval(pollVehicleStatus, 60000);
                             if (debug) node.log("Started status polling timer");
@@ -682,7 +707,7 @@ module.exports = function (RED) {
                         isVehicleAsleep = true;
                         isStarting = false;
                         updateStatus();
-                        if (debug) node.log("Vehicle reported asleep via REST — pausing streaming");
+                        if (debug) node.log("Vehicle reported asleep via REST — pausing refresh");
                         return;
                     }
 
@@ -748,6 +773,7 @@ module.exports = function (RED) {
                     isRunning = true;
                     isStarting = true;
                     startPeriodicRefresh();
+                    connectWebSocket();
                     startHeartbeat();
                     updateStatus();
                     if (debug) node.log("Starting");
@@ -759,6 +785,7 @@ module.exports = function (RED) {
             isRunning = true;
             isStarting = true;
             startPeriodicRefresh();
+            connectWebSocket();
             startHeartbeat();
             updateStatus();
             if (debug) node.log("Auto-start enabled: Starting");
