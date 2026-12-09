@@ -20,6 +20,11 @@ module.exports = function (RED) {
         let lastStreamingMessageTime = Date.now();
         const INACTIVITY_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
         let inactivityWatchdogTimer;
+        // WebSocket ping/pong keepalive. Without it a half-open connection (NAT or router drop, silent
+        // server-side close) stays OPEN forever and no data or reconnect ever arrives.
+        const PING_INTERVAL_MS = 30 * 1000;
+        let pingTimer = null;
+        let pongReceived = true;
         let reconnectAttempts = 0;
         let reconnectInProgress = false;
         let lastWakeRefreshTime = 0;
@@ -385,6 +390,12 @@ module.exports = function (RED) {
                         statusPollTimer = null;
                     }
                     if (debug) node.log("Vehicle woke up — reconnecting WebSocket and starting refresh");
+                    // A working stream delivers the wake-up burst before /status says awake. If it stayed
+                    // silent, the open socket is not delivering data: drop it so 'close' reconnects.
+                    if (ws && ws.readyState === WebSocket.OPEN && Date.now() - lastStreamingMessageTime > 2 * 60 * 1000) {
+                        node.warn("Vehicle awake but stream silent since " + new Date(lastStreamingMessageTime).toLocaleString() + " — reconnecting WebSocket");
+                        ws.terminate();
+                    }
                     // Defer updateStatus() until after connectWebSocket/startPeriodicRefresh update flags
                     connectWebSocket();
                     startPeriodicRefresh();
@@ -479,6 +490,7 @@ module.exports = function (RED) {
             if (!isRunning) return;
             const url = `${streamBaseURL}/${vin}?access_token=${streamToken}`;
             ws = new WebSocket(url);
+            const sock = ws;
 
             ws.on('open', () => {
                 streamingHealthy = true;
@@ -488,6 +500,19 @@ module.exports = function (RED) {
                 reconnectInProgress = false;
                 updateStatus();
                 if (debug) node.log("WebSocket connected");
+                const thisWs = sock;
+                pongReceived = true;
+                if (pingTimer) clearInterval(pingTimer);
+                pingTimer = setInterval(() => {
+                    if (thisWs !== ws || thisWs.readyState !== WebSocket.OPEN) return;
+                    if (!pongReceived) {
+                        node.warn("WebSocket ping not answered — connection is dead, reconnecting");
+                        thisWs.terminate(); // fires 'close', which reconnects
+                        return;
+                    }
+                    pongReceived = false;
+                    try { thisWs.ping(); } catch (e) { thisWs.terminate(); }
+                }, PING_INTERVAL_MS);
                 if (inactivityWatchdogTimer) clearInterval(inactivityWatchdogTimer);
                 inactivityWatchdogTimer = setInterval(() => {
                     if (!isRunning || !ws || ws.readyState !== WebSocket.OPEN) return;
@@ -509,6 +534,8 @@ module.exports = function (RED) {
                 }, 60000); // check every minute
 
             });
+
+            ws.on('pong', () => { pongReceived = true; });
 
             ws.on('message', (data) => {
                 try {
@@ -640,7 +667,9 @@ module.exports = function (RED) {
             });
 
             ws.on('close', () => {
+                if (sock !== ws) return; // an older socket closing after a replacement was opened
                 streamingHealthy = false;
+                if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
                 if (inactivityWatchdogTimer) clearInterval(inactivityWatchdogTimer);
                 if (manualStop) {
                     node.status({ fill: "gray", shape: "ring", text: "Stopped" });
@@ -656,6 +685,7 @@ module.exports = function (RED) {
             });
 
             ws.on('error', (err) => {
+                if (sock !== ws) return;
                 streamingHealthy = false;
                 if (!isStarting) updateStatus();
                 node.error("WebSocket error: " + err.message);
