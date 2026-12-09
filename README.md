@@ -82,8 +82,6 @@ These stream keys are mapped to topics that the REST API either doesn't return o
 | `SoftwareUpdateAvailable` | `vehicle_state/software_update/available` | no |
 | `SoftwareUpdateInProgress` | `vehicle_state/software_update/in_progress` | no |
 
-Versions before 2.0.0 published these under `unmapped/{key}`. Those MQTT messages were retained, so they stay on the broker and are replayed to every new subscriber. To remove them, publish an empty retained message to each topic: `mosquitto_pub -r -n -t '{root_topic}/{vehicle_name}/unmapped/{key}'`.
-
 The node pings the websocket every 30 seconds. If a ping goes unanswered, the node drops the connection and reconnects. It also reconnects when the vehicle wakes up but the stream has sent nothing for more than 2 minutes. Otherwise a connection that dropped without closing properly (after a router restart, for example) would look open forever and deliver no data.
 
 The node also outputs a heartbeat message every 60 seconds with the topic {root_topic}/{vehicle_name}/heartbeat.
