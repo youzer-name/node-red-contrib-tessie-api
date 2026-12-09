@@ -36,7 +36,7 @@ To use the tessie-energy-command node:
  - Any additional fields that are required or available will be displayed
 
 ## Tessie Streaming Node
-The `tessie-streaming` node connects to the Tessie WebSocket API for real-time streaming data and periodically polls the REST API for full vehicle state data.  It is intended to format the data for output to an MQTT-out node to share the data with subscribers via an MQTT server.  When started, the node will do an inital full data refresh via the REST API.  If the vehicle is awake, it will then open the websocket connection for streaming data.  While the vehicle is awake, it will also do a full REST API refresh on the user-configured interval.  If the vehicle is asleep or goes to sleep, it will close the websocket and begin checking the vehicle state every minute until the vehicle is awake again.  
+The `tessie-streaming` node connects to the Tessie WebSocket API for real-time streaming data and periodically polls the REST API for full vehicle state data.  It is intended to format the data for output to an MQTT-out node to share the data with subscribers via an MQTT server.  When started, the node will do an inital full data refresh via the REST API.  If the vehicle is awake, it will then open the websocket connection for streaming data.  While the vehicle is awake, it will also do a full REST API refresh on the user-configured interval.  If the vehicle is asleep or goes to sleep, it pauses the REST refresh and checks the vehicle state every minute until the vehicle is awake again. The websocket stays open throughout.  
 
 ### Features
 
@@ -68,6 +68,23 @@ The node attempts to map the data from the streaming format to the format used i
 Enum values from the stream are published with their prefix removed (for example `DetailedChargeStateDisconnected` becomes `Disconnected`). `DetailedChargeState` is published to both `charge_state/detailed_charge_state` and `charge_state/charging_state`, so `charging_state` updates in real time. An `invalid` value (for example `Gear` while the car is off) is published as an empty payload on the mapped topic.
 
 The websocket stays connected while the car is asleep, so changes at wake-up (such as unplugging) arrive immediately. Tessie does not send a snapshot when a client connects, only later changes; the REST refresh fills in the full state.
+
+These stream keys are mapped to topics that the REST API either doesn't return or returns under the same name:
+
+| Stream key | Topic | In REST? |
+|---|---|---|
+| `LifetimeEnergyChargedKwh` | `charge_state/lifetime_energy_charged` | no |
+| `NominalFullPackEnergyKwh` | `charge_state/nominal_full_pack_energy` | no |
+| `SuperchargerSessionTripPlanner` | `charge_state/supercharger_session_trip_planner` | no |
+| `HvacSteeringWheelHeatAuto` | `climate_state/auto_steering_wheel_heat` | yes |
+| `PinToDriveEnabled` | `vehicle_state/pin_to_drive_enabled` | no |
+| `SelfDrivingMilesSinceReset` | `vehicle_state/self_driving_miles_since_reset` | no |
+| `SoftwareUpdateAvailable` | `vehicle_state/software_update/available` | no |
+| `SoftwareUpdateInProgress` | `vehicle_state/software_update/in_progress` | no |
+
+Versions before 2.0.0 published these under `unmapped/{key}`. Those MQTT messages were retained, so they stay on the broker and are replayed to every new subscriber. To remove them, publish an empty retained message to each topic: `mosquitto_pub -r -n -t '{root_topic}/{vehicle_name}/unmapped/{key}'`.
+
+The node pings the websocket every 30 seconds. If a ping goes unanswered, the node drops the connection and reconnects. It also reconnects when the vehicle wakes up but the stream has sent nothing for more than 2 minutes. Otherwise a connection that dropped without closing properly (after a router restart, for example) would look open forever and deliver no data.
 
 The node also outputs a heartbeat message every 60 seconds with the topic {root_topic}/{vehicle_name}/heartbeat.
 
